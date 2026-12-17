@@ -96,7 +96,7 @@ The dry run covers:
   start picks, each card's layers, weights, KV and expert cache of its own layers.
 - Qwen3.5/3.6/3.8 (`qwen35`, `qwen35moe`): one card, and split over any number of cards at the start's cut, each card's layers,
   weights and cells.
-- Gemma 4: one card.
+- Gemma 4: one card. With a two-card split, the plan reports both cards and `"mode":"split"`, but gives no memory estimate.
 - Mistral 5 Nano: one card, and peer with one second card (experts); split is refused.
 - Inkling 2: one card (the experts that leave for RAM, as the start picks them); peer, those experts dealt to the second card;
   split at the start's cut, each card with every expert of its layers.
