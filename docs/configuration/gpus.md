@@ -96,7 +96,7 @@ The dry run covers:
   start picks, each card's layers, weights, KV and expert cache of its own layers.
 - Qwen3.5/3.6/3.8 (`qwen35`, `qwen35moe`): one card, and split over any number of cards at the start's cut, each card's layers,
   weights and cells.
-- Gemma 4: one card.
+- Gemma 4: one card. With a two-card split, the plan reports both cards and `"mode":"split"`, but gives no memory estimate.
 - Inkling 2: one card (the experts that leave for RAM, as the start picks them); peer, those experts dealt to the second card;
   split at the start's cut, each card with every expert of its layers.
 - DeepSeek V4.1 Flash, Hy4-flash and ERNIE 5.5 Flash: one card, and peer with any number of peers. The expert tier's placement as
