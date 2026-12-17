@@ -8,6 +8,7 @@
 
 #include "basalt/program/gpu_select.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -56,6 +57,13 @@ struct SplitSpec {
     std::vector<uint64_t> layer;        ///< per layer: its weights plus its KV and state at the context and slots
     std::vector<uint64_t> fixed;        ///< per card: what it holds whatever its layers (the main card's head, drafter, scratch)
     std::vector<uint64_t> room;         ///< per card: the bytes it has for the model, past its reserves
+    struct Boundary {
+        std::array<uint64_t, 2> need;   ///< exact totals for both ranges, including their fixed costs
+        std::string refusal;           ///< the ranges cannot run together, even if their bytes fit
+    };
+    /// For two cards with non-additive costs, the totals at cuts 1 through layers - 1 instead of `layer` and `fixed`.
+    std::vector<Boundary> boundaries{};
+    int layers() const { return boundaries.empty() ? (int) layer.size() : (int) boundaries.size() + 1; }
 };
 
 struct SplitCut {
