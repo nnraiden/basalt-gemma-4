@@ -123,17 +123,22 @@ std::string cut_layers(const SplitCut& cut, size_t i, int n_layers) {
 SplitCut split_cut(const GpuCards& c, const SplitSpec& s) {
     SplitCut cut;
     const size_t n = c.cards.size();
-    const int L = (int) s.layer.size();
+    const int L = s.layers();
+    const bool exact = !s.boundaries.empty();
     auto fixed = [&](size_t i) { return i < s.fixed.size() ? s.fixed[i] : 0; };
     auto room = [&](size_t i) { return i < s.room.size() ? s.room[i] : 0; };
-    if (n < 2 || L < (int) n) {
+    if (n < 2 || L < (int) n || (exact && n != 2)) {
         cut.error = "gpu-mode split: " + std::to_string(L) + " layers over " + std::to_string(n) + " cards";
         return cut;
     }
-    std::vector<uint64_t> below((size_t) L + 1, 0);
-    for (int l = 0; l < L; ++l) below[(size_t) l + 1] = below[(size_t) l] + s.layer[(size_t) l];
+    const auto boundary = [&](int l) -> const SplitSpec::Boundary& { return s.boundaries[(size_t) l - 1]; };
     const Shares sh = shares_for(c, ShareUse::Split);
     cut.first.assign(n, 0);
+    std::vector<uint64_t> below;
+    if (!exact) {
+        below.assign((size_t) L + 1, 0);
+        for (int l = 0; l < L; ++l) below[(size_t) l + 1] = below[(size_t) l] + s.layer[(size_t) l];
+    }
     if (c.diag_cut > 0) {
         if (n != 2 || c.diag_cut >= L) {
             cut.error = "--diag-gpu-cut " + std::to_string(c.diag_cut) + ": expected a layer from 1 to " + std::to_string(L - 1) +
@@ -141,6 +146,32 @@ SplitCut split_cut(const GpuCards& c, const SplitSpec& s) {
             return cut;
         }
         cut.first[1] = c.diag_cut;
+    } else if (exact) {
+        auto nearest_share = [&](bool runnable) {
+            int best = 0;
+            double off = 0;
+            for (int l = 1; l < L; ++l) {
+                const auto& b = boundary(l);
+                if (runnable && !b.refusal.empty()) continue;
+                const double total = (double) b.need[0] + (double) b.need[1];
+                const double d = std::abs((double) b.need[0] - sh.of[0] * total);
+                if (best == 0 || d < off) best = l, off = d;
+            }
+            return best;
+        };
+        const bool automatic = sh.from != "gpu-share";
+        int best = nearest_share(automatic);
+        if (best == 0) best = nearest_share(false);   // every range is refused; report the requested cut's reason
+        if (automatic && (boundary(best).need[0] > room(0) || boundary(best).need[1] > room(1))) {
+            int dist = L;
+            const int prefer = best;
+            for (int l = 1; l < L; ++l) {
+                const auto& b = boundary(l);
+                const int d = std::abs(l - prefer);
+                if (d < dist && b.refusal.empty() && b.need[0] <= room(0) && b.need[1] <= room(1)) best = l, dist = d;
+            }
+        }
+        cut.first[1] = best;
     } else {
         uint64_t total = below[(size_t) L];
         for (size_t i = 0; i < n; ++i) total += fixed(i);
@@ -187,9 +218,18 @@ SplitCut split_cut(const GpuCards& c, const SplitSpec& s) {
             }
         }
     }
-    for (size_t i = 0; i < n; ++i) {
-        const int e = i + 1 < n ? cut.first[i + 1] : L;
-        cut.need.push_back(fixed(i) + below[(size_t) e] - below[(size_t) cut.first[i]]);
+    if (exact) {
+        const auto& b = boundary(cut.first[1]);
+        cut.need.assign(b.need.begin(), b.need.end());
+        if (!b.refusal.empty()) {
+            cut.error = b.refusal;
+            return cut;
+        }
+    } else {
+        for (size_t i = 0; i < n; ++i) {
+            const int e = i + 1 < n ? cut.first[i + 1] : L;
+            cut.need.push_back(fixed(i) + below[(size_t) e] - below[(size_t) cut.first[i]]);
+        }
     }
     for (size_t i = 0; i < n; ++i)
         if (cut.need[i] > room(i)) {
